@@ -5,20 +5,23 @@
 # addons/terrain_3d and addons/reloaded_terrain, which a project unzips into its own addons/ -
 # nobody else builds Terrain3D.
 #
-# terrain3d-godot-cpp-10.patch adapts Terrain3D to the godot-cpp of the 4.7 API (GODOT_CPP_COMMIT);
+# terrain3d-godot-cpp-10.patch adapts Terrain3D to the godot-cpp of the 4.8 API (GODOT_CPP_COMMIT);
+# terrain3d-godot-4.8.patch backports Terrain3D 1.1.0's fixes of what Godot 4.8 refuses to bind -
+# Terrain3DRegion's own duplicate() (upstream f7b3ff63) and the assets' set_name()/get_name(),
+# now set_asset_name()/get_asset_name() (afc8dda3);
 # terrain3d-region-window.patch lets the region map's 32x32 window move (Terrain3DData.
 # set_region_map_origin()) and makes the shaders - the addon's own extras too - work relative to it,
 # so a world's regions can be streamed anywhere around the camera and stay precise hundreds of km
 # from the origin. Each patch is applied only while it still applies, i.e. once.
 
 TERRAIN3D:=vendor/terrain3d
-TERRAIN3D_PATCHES:=terrain3d-godot-cpp-10.patch terrain3d-region-window.patch
-# Terrain3D 1.0.2's own godot-cpp is too old for the 4.7 API: it is moved to libmaszyna's (its
+TERRAIN3D_PATCHES:=terrain3d-godot-cpp-10.patch terrain3d-region-window.patch terrain3d-godot-4.8.patch
+# Terrain3D 1.0.2's own godot-cpp is too old for the 4.8 API: it is moved to libmaszyna's (its
 # godot-cpp submodule's commit), bumped with it
-GODOT_CPP_COMMIT:=507ed9d840c01a3c5b2a39af8bb4000bfac30bf5
+GODOT_CPP_COMMIT:=7d69bf214ce5f4bd2a75ce9047f606bdd536e679
 # The engine whose API it is built against (libmaszyna's GODOT_VERSION): its double precision editor
 # (GODOT; the CI takes it from libmaszyna's release godot-<version>-double) dumps the API
-GODOT_VERSION:=4.7.2
+GODOT_VERSION:=4.8
 GODOT?=godot-double
 API:=$(CURDIR)/extension_api.json
 # glibc is only forward compatible (libmaszyna's Makefile): the Linux libraries are built in

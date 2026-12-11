@@ -1,0 +1,255 @@
+diff --git a/project/addons/terrain_3d/src/asset_dock.gd b/project/addons/terrain_3d/src/asset_dock.gd
+index 4e500a2..a6ec74b 100644
+--- a/project/addons/terrain_3d/src/asset_dock.gd
++++ b/project/addons/terrain_3d/src/asset_dock.gd
+@@ -687,9 +687,9 @@ class ListEntry extends MarginContainer:
+ 	func get_resource_name() -> StringName:
+ 		if resource:
+ 			if resource is Terrain3DMeshAsset:
+-				return (resource as Terrain3DMeshAsset).get_name()
++				return (resource as Terrain3DMeshAsset).get_asset_name()
+ 			elif resource is Terrain3DTextureAsset:
+-				return (resource as Terrain3DTextureAsset).get_name()
++				return (resource as Terrain3DTextureAsset).get_asset_name()
+ 		return ""
+ 
+ 
+diff --git a/project/addons/terrain_3d/src/asset_dock_45.gd b/project/addons/terrain_3d/src/asset_dock_45.gd
+index 1b3da0a..c900696 100644
+--- a/project/addons/terrain_3d/src/asset_dock_45.gd
++++ b/project/addons/terrain_3d/src/asset_dock_45.gd
+@@ -750,14 +750,14 @@ class ListEntry extends VBoxContainer:
+ 					draw_texture(add_icon, (get_size() / 2) - (add_icon.get_size() / 2))
+ 				else:
+ 					if type == Terrain3DAssets.TYPE_TEXTURE:
+-						name_label.text = (resource as Terrain3DTextureAsset).get_name()
++						name_label.text = (resource as Terrain3DTextureAsset).get_asset_name()
+ 						self_modulate = resource.get_albedo_color()
+ 						_thumbnail = resource.get_albedo_texture()
+ 						if _thumbnail:
+ 							draw_texture_rect(_thumbnail, rect, false)
+ 							texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+ 					else:
+-						name_label.text = (resource as Terrain3DMeshAsset).get_name()
++						name_label.text = (resource as Terrain3DMeshAsset).get_asset_name()
+ 						var id: int = (resource as Terrain3DMeshAsset).get_id()
+ 						_thumbnail = resource.get_thumbnail()
+ 						if _thumbnail:
+diff --git a/src/terrain_3d_asset_resource.h b/src/terrain_3d_asset_resource.h
+index 29a8008..cda227e 100644
+--- a/src/terrain_3d_asset_resource.h
++++ b/src/terrain_3d_asset_resource.h
+@@ -19,8 +19,8 @@ public:
+ 	~Terrain3DAssetResource() {}
+ 
+ 	virtual void clear() = 0;
+-	virtual void set_name(const String &p_name) = 0;
+-	virtual String get_name() const = 0;
++	virtual void set_asset_name(const String &p_name) = 0;
++	virtual String get_asset_name() const = 0;
+ 	virtual void set_id(const int p_id) = 0;
+ 	virtual int get_id() const = 0;
+ 
+diff --git a/src/terrain_3d_data.cpp b/src/terrain_3d_data.cpp
+index 8aade21..720f0bb 100644
+--- a/src/terrain_3d_data.cpp
++++ b/src/terrain_3d_data.cpp
+@@ -78,7 +78,7 @@ TypedArray<Terrain3DRegion> Terrain3DData::get_regions_active(const bool p_copy,
+ 		Vector2i region_loc = _region_locations[i];
+ 		Ref<Terrain3DRegion> region = get_region(region_loc);
+ 		if (region.is_valid()) {
+-			region_arr.push_back(p_copy ? region->duplicate(p_deep) : region);
++			region_arr.push_back(p_copy ? Ref<Terrain3DRegion>(region->duplicate(p_deep)) : region);
+ 		}
+ 	}
+ 	return region_arr;
+@@ -387,7 +387,11 @@ void Terrain3DData::load_directory(const String &p_dir) {
+ 				return;
+ 			}
+ 		}
++		// After loading from disk ensure these values are reset
+ 		region->take_over_path(path);
++		region->set_deleted(false);
++		region->set_edited(false);
++		region->set_modified(false);
+ 		region->set_location(loc);
+ 		region->set_version(CURRENT_VERSION); // Sends upgrade warning if old version
+ 		add_region(region, false);
+@@ -417,7 +421,11 @@ void Terrain3DData::load_region(const Vector2i &p_region_loc, const String &p_di
+ 			return;
+ 		}
+ 	}
++	// After loading from disk ensure these values are reset
+ 	region->take_over_path(path);
++	region->set_deleted(false);
++	region->set_edited(false);
++	region->set_modified(false);
+ 	region->set_location(p_region_loc);
+ 	region->set_version(CURRENT_VERSION); // Sends upgrade warning if old version
+ 	add_region(region, p_update);
+diff --git a/src/terrain_3d_mesh_asset.cpp b/src/terrain_3d_mesh_asset.cpp
+index 4151a5f..4f30f4a 100644
+--- a/src/terrain_3d_mesh_asset.cpp
++++ b/src/terrain_3d_mesh_asset.cpp
+@@ -143,7 +143,7 @@ void Terrain3DMeshAsset::clear() {
+ 	_fade_margin = 0.f;
+ }
+ 
+-void Terrain3DMeshAsset::set_name(const String &p_name) {
++void Terrain3DMeshAsset::set_asset_name(const String &p_name) {
+ 	LOG(INFO, "Setting name: ", p_name);
+ 	_name = p_name;
+ 	emit_signal("setting_changed");
+@@ -466,8 +466,8 @@ void Terrain3DMeshAsset::_bind_methods() {
+ 	ADD_SIGNAL(MethodInfo("instancer_setting_changed"));
+ 
+ 	ClassDB::bind_method(D_METHOD("clear"), &Terrain3DMeshAsset::clear);
+-	ClassDB::bind_method(D_METHOD("set_name", "name"), &Terrain3DMeshAsset::set_name);
+-	ClassDB::bind_method(D_METHOD("get_name"), &Terrain3DMeshAsset::get_name);
++	ClassDB::bind_method(D_METHOD("set_asset_name", "name"), &Terrain3DMeshAsset::set_asset_name);
++	ClassDB::bind_method(D_METHOD("get_asset_name"), &Terrain3DMeshAsset::get_asset_name);
+ 	ClassDB::bind_method(D_METHOD("set_id", "id"), &Terrain3DMeshAsset::set_id);
+ 	ClassDB::bind_method(D_METHOD("get_id"), &Terrain3DMeshAsset::get_id);
+ 	ClassDB::bind_method(D_METHOD("set_enabled", "enabled"), &Terrain3DMeshAsset::set_enabled);
+@@ -528,7 +528,7 @@ void Terrain3DMeshAsset::_bind_methods() {
+ 	ClassDB::bind_method(D_METHOD("set_fade_margin", "distance"), &Terrain3DMeshAsset::set_fade_margin);
+ 	ClassDB::bind_method(D_METHOD("get_fade_margin"), &Terrain3DMeshAsset::get_fade_margin);
+ 
+-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name", PROPERTY_HINT_NONE), "set_name", "get_name");
++	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name", PROPERTY_HINT_NONE), "set_asset_name", "get_asset_name");
+ 	ADD_PROPERTY(PropertyInfo(Variant::INT, "id", PROPERTY_HINT_NONE), "set_id", "get_id");
+ 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled", PROPERTY_HINT_NONE), "set_enabled", "is_enabled");
+ 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "scene_file", PROPERTY_HINT_RESOURCE_TYPE, "PackedScene"), "set_scene_file", "get_scene_file");
+diff --git a/src/terrain_3d_mesh_asset.h b/src/terrain_3d_mesh_asset.h
+index bc2471b..dc0e705 100644
+--- a/src/terrain_3d_mesh_asset.h
++++ b/src/terrain_3d_mesh_asset.h
+@@ -67,8 +67,8 @@ public:
+ 	~Terrain3DMeshAsset() {}
+ 
+ 	void clear() override;
+-	void set_name(const String &p_name) override;
+-	String get_name() const override { return _name; }
++	void set_asset_name(const String &p_name) override;
++	String get_asset_name() const override { return _name; }
+ 	void set_id(const int p_new_id) override;
+ 	int get_id() const override { return _id; }
+ 	void set_enabled(const bool p_enabled);
+diff --git a/src/terrain_3d_region.cpp b/src/terrain_3d_region.cpp
+index 52134de..a8cbc29 100644
+--- a/src/terrain_3d_region.cpp
++++ b/src/terrain_3d_region.cpp
+@@ -293,29 +293,6 @@ Dictionary Terrain3DRegion::get_data() const {
+ 	return dict;
+ }
+ 
+-Ref<Terrain3DRegion> Terrain3DRegion::duplicate(const bool p_deep) {
+-	Ref<Terrain3DRegion> region;
+-	region.instantiate();
+-	if (!p_deep) {
+-		region->set_data(get_data());
+-	} else {
+-		Dictionary dict;
+-		// Native type copies
+-		dict["version"] = _version;
+-		dict["region_size"] = _region_size;
+-		dict["vertex_spacing"] = _vertex_spacing;
+-		dict["height_range"] = _height_range;
+-		dict["modified"] = _modified;
+-		dict["deleted"] = _deleted;
+-		dict["location"] = _location;
+-		// Resource duplicates
+-		dict["height_map"] = _height_map->duplicate();
+-		dict["control_map"] = _control_map->duplicate();
+-		dict["color_map"] = _color_map->duplicate();
+-		dict["instances"] = _instances.duplicate(true);
+-		region->set_data(dict);
+-	}
+-	return region;
+ }
+ 
+ /////////////////////
+@@ -371,7 +348,6 @@ void Terrain3DRegion::_bind_methods() {
+ 
+ 	ClassDB::bind_method(D_METHOD("set_data", "data"), &Terrain3DRegion::set_data);
+ 	ClassDB::bind_method(D_METHOD("get_data"), &Terrain3DRegion::get_data);
+-	ClassDB::bind_method(D_METHOD("duplicate", "deep"), &Terrain3DRegion::duplicate, DEFVAL(false));
+ 
+ 	int ro_flags = PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY;
+ 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "version", PROPERTY_HINT_NONE, "", ro_flags), "set_version", "get_version");
+@@ -383,9 +359,10 @@ void Terrain3DRegion::_bind_methods() {
+ 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "color_map", PROPERTY_HINT_RESOURCE_TYPE, "Image", ro_flags), "set_color_map", "get_color_map");
+ 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "instances", PROPERTY_HINT_NONE, "", ro_flags), "set_instances", "get_instances");
+ 
+-	// Double-clicking a region .res file shows what's on disk, the defaults, not in memory. So these are hidden
+-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "edited", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_edited", "is_edited");
+-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "deleted", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_deleted", "is_deleted");
+-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "modified", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_modified", "is_modified");
+-	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2I, "location", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_location", "get_location");
++	// Double-clicking a region .res file shows what's on disk not in memory. These will be defaults so are hidden from the inspector.
++	// These are STORAGE instead of NONE _only_ because Godot 4.8 broke overriding Resource::duplicate()
++	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "edited", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_edited", "is_edited");
++	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "deleted", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_deleted", "is_deleted");
++	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "modified", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_modified", "is_modified");
++	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2I, "location", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_location", "get_location");
+ }
+diff --git a/src/terrain_3d_region.h b/src/terrain_3d_region.h
+index 14a9198..f316f3b 100644
+--- a/src/terrain_3d_region.h
++++ b/src/terrain_3d_region.h
+@@ -113,7 +113,6 @@ public:
+ 	// Utility
+ 	void set_data(const Dictionary &p_data);
+ 	Dictionary get_data() const;
+-	Ref<Terrain3DRegion> duplicate(const bool p_deep = false);
+ 
+ protected:
+ 	static void _bind_methods();
+diff --git a/src/terrain_3d_texture_asset.cpp b/src/terrain_3d_texture_asset.cpp
+index 180bf1a..5cff3c9 100644
+--- a/src/terrain_3d_texture_asset.cpp
++++ b/src/terrain_3d_texture_asset.cpp
+@@ -45,7 +45,7 @@ void Terrain3DTextureAsset::clear() {
+ 	_detiling_shift = 0.0f;
+ }
+ 
+-void Terrain3DTextureAsset::set_name(const String &p_name) {
++void Terrain3DTextureAsset::set_asset_name(const String &p_name) {
+ 	LOG(INFO, "Setting name: ", p_name);
+ 	_name = p_name;
+ 	emit_signal("setting_changed");
+@@ -156,8 +156,8 @@ void Terrain3DTextureAsset::_bind_methods() {
+ 	ADD_SIGNAL(MethodInfo("setting_changed"));
+ 
+ 	ClassDB::bind_method(D_METHOD("clear"), &Terrain3DTextureAsset::clear);
+-	ClassDB::bind_method(D_METHOD("set_name", "name"), &Terrain3DTextureAsset::set_name);
+-	ClassDB::bind_method(D_METHOD("get_name"), &Terrain3DTextureAsset::get_name);
++	ClassDB::bind_method(D_METHOD("set_asset_name", "name"), &Terrain3DTextureAsset::set_asset_name);
++	ClassDB::bind_method(D_METHOD("get_asset_name"), &Terrain3DTextureAsset::get_asset_name);
+ 	ClassDB::bind_method(D_METHOD("set_id", "id"), &Terrain3DTextureAsset::set_id);
+ 	ClassDB::bind_method(D_METHOD("get_id"), &Terrain3DTextureAsset::get_id);
+ 	ClassDB::bind_method(D_METHOD("set_albedo_color", "color"), &Terrain3DTextureAsset::set_albedo_color);
+@@ -179,7 +179,7 @@ void Terrain3DTextureAsset::_bind_methods() {
+ 	ClassDB::bind_method(D_METHOD("set_detiling_shift", "detiling_shift"), &Terrain3DTextureAsset::set_detiling_shift);
+ 	ClassDB::bind_method(D_METHOD("get_detiling_shift"), &Terrain3DTextureAsset::get_detiling_shift);
+ 
+-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name", PROPERTY_HINT_NONE), "set_name", "get_name");
++	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name", PROPERTY_HINT_NONE), "set_asset_name", "get_asset_name");
+ 	ADD_PROPERTY(PropertyInfo(Variant::INT, "id", PROPERTY_HINT_NONE), "set_id", "get_id");
+ 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "albedo_color", PROPERTY_HINT_COLOR_NO_ALPHA), "set_albedo_color", "get_albedo_color");
+ 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "albedo_texture", PROPERTY_HINT_RESOURCE_TYPE, "ImageTexture,CompressedTexture2D"), "set_albedo_texture", "get_albedo_texture");
+diff --git a/src/terrain_3d_texture_asset.h b/src/terrain_3d_texture_asset.h
+index b8e61ef..58886ed 100644
+--- a/src/terrain_3d_texture_asset.h
++++ b/src/terrain_3d_texture_asset.h
+@@ -33,8 +33,8 @@ public:
+ 
+ 	void clear() override;
+ 
+-	void set_name(const String &p_name) override;
+-	String get_name() const override { return _name; }
++	void set_asset_name(const String &p_name) override;
++	String get_asset_name() const override { return _name; }
+ 
+ 	void set_id(const int p_new_id) override;
+ 	int get_id() const override { return _id; }
