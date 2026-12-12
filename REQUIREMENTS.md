@@ -17,10 +17,11 @@ Makefile is libmaszyna's, bumped with it.
 
 ## Engine
 
-Godot 4.8, double precision (`godot-double`): libmaszyna's `GODOT_VERSION`, built once by
-libmaszyna's CI and published as its release `godot-<build>-double` (editor and export templates),
-which the other repositories fetch (libmaszyna's `ci/fetch-godot.sh`). Single precision builds -
-Godot's own, Terrain3D's own - do not load.
+Godot 4.8, double precision (`godot-double`): libreloaded's `GODOT_VERSION` with its
+`godot-patches` (`GODOT_BUILD`, `4.8-<their hash>`), built once by libreloaded's CI and published as
+its release `godot-<build>-double` (editor and export templates), which the other repositories
+fetch (libreloaded's `ci/fetch-godot.sh`; the CI here takes the editor by its URL). Single precision
+builds - Godot's own, Terrain3D's own - do not load.
 
 `make build` dumps the engine's API from it (`extension_api.json`, `GODOT`); Terrain3D is built
 against libmaszyna's godot-cpp (`GODOT_CPP_COMMIT`).
