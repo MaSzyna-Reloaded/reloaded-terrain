@@ -1,6 +1,6 @@
 # reloaded-terrain
 
-Terrain3D (TokisanGames, v1.0.2-stable, `vendor/terrain3d`) patched for the worlds of MaSzyna
+Terrain3D (TokisanGames, v1.1.0-stable, `vendor/terrain3d`) patched for the worlds of MaSzyna
 Reloaded and built double precision, with `WorldTerrainStreamer` - the terrain of a world
 (libreloadedpro's `ReloadedProWorld`) streamed around the camera - and the terrain's far looks
 (`TerrainFarLooks`, `terrain3d_far.gdshader`: a texture drawn past a distance as another, a field as
