@@ -1,14 +1,10 @@
 diff --git a/src/constants.h b/src/constants.h
-index 547dc52..8f69919 100644
+index 3e4e1f6..0afc3dc 100644
 --- a/src/constants.h
 +++ b/src/constants.h
-@@ -3,8 +3,18 @@
- #ifndef CONSTANTS_CLASS_H
- #define CONSTANTS_CLASS_H
- 
-+#include <functional>
-+
+@@ -16,6 +16,15 @@
  using namespace godot;
+ #endif
  
 +// godot-cpp 10 moved these into the Math namespace
 +#ifndef Math_PI
@@ -17,7 +13,56 @@ index 547dc52..8f69919 100644
 +#ifndef Math_TAU
 +#define Math_TAU Math::TAU
 +#endif
++using godot::Math::is_power_of_2;
 +
- // Macros
- #define RS RenderingServer::get_singleton()
- #define PS PhysicsServer3D::get_singleton()
+ // File Paths (e.g. extras)
+ #define OCEAN_MATERIAL_PATH "res://addons/terrain_3d/extras/shaders/M_ocean.tres"
+ 
+diff --git a/src/terrain_3d.cpp b/src/terrain_3d.cpp
+index 1d8bf67..d4ba4aa 100644
+--- a/src/terrain_3d.cpp
++++ b/src/terrain_3d.cpp
+@@ -644,7 +644,7 @@ void Terrain3D::update_region_labels() {
+ 		LOG(DEBUG, "Creating ", region_locations.size(), " region labels");
+ 		for (const Vector2i &region_loc : region_locations) {
+ 			Label3D *label = memnew(Label3D);
+-			String text = region_loc;
++			String text = String(region_loc); // godot-cpp 10: explicit
+ 			label->set_name("Label3D" + text.replace(" ", ""));
+ 			label->set_pixel_size(.001f);
+ 			label->set_billboard_mode(BaseMaterial3D::BILLBOARD_ENABLED);
+diff --git a/src/terrain_3d_material.cpp b/src/terrain_3d_material.cpp
+index ded75ca..13f6f84 100644
+--- a/src/terrain_3d_material.cpp
++++ b/src/terrain_3d_material.cpp
+@@ -932,7 +932,7 @@ void Terrain3DMaterial::set_projection_enabled(const bool p_enabled) {
+ }
+ 
+ void Terrain3DMaterial::set_max_regions(const RegionMaximum p_max) {
+-	SET_IF_DIFF(_max_regions, RegionMaximum(CLAMP(closest_power_of_2(p_max), 64, 1024)));
++	SET_IF_DIFF(_max_regions, RegionMaximum(CLAMP(int(Math::closest_power_of_2(uint32_t(p_max))), 64, 1024)));
+ 	LOG(INFO, "Set max region count: ", _max_regions);
+ 	_update_shader();
+ }
+diff --git a/src/terrain_3d_region.cpp b/src/terrain_3d_region.cpp
+index 4594414..7240039 100644
+--- a/src/terrain_3d_region.cpp
++++ b/src/terrain_3d_region.cpp
+@@ -443,13 +443,13 @@ void Terrain3DRegion::dump(const bool verbose) const {
+ 			", flags (", _edited ? "ed," : "", _modified ? "mod," : "", _deleted ? "del" : "", "), ",
+ 			ptr_to_str(this));
+ 	String fmt;
+-	fmt = _height_map.is_valid() ? "  size: " + _height_map->get_size() + " fmt: " + String::num_int64(_height_map->get_format()) : "";
++	fmt = _height_map.is_valid() ? "  size: " + String(_height_map->get_size()) + " fmt: " + String::num_int64(_height_map->get_format()) : "";
+ 	LOG(MESG, "Height map: ", ptr_to_str(*_height_map), fmt);
+-	fmt = _control_map.is_valid() ? "  size: " + _control_map->get_size() + " fmt: " + String::num_int64(_control_map->get_format()) : "";
++	fmt = _control_map.is_valid() ? "  size: " + String(_control_map->get_size()) + " fmt: " + String::num_int64(_control_map->get_format()) : "";
+ 	LOG(MESG, "Control map: ", ptr_to_str(*_control_map), fmt);
+-	fmt = _color_map.is_valid() ? "  size: " + _color_map->get_size() + " fmt: " + String::num_int64(_color_map->get_format()) : "";
++	fmt = _color_map.is_valid() ? "  size: " + String(_color_map->get_size()) + " fmt: " + String::num_int64(_color_map->get_format()) : "";
+ 	LOG(MESG, "Color map: ", ptr_to_str(*_color_map), fmt);
+-	fmt = _compressed_color_map.is_valid() ? "  size: " + _compressed_color_map->get_size() + " fmt: " + String::num_int64(_compressed_color_map->get_format()) : "";
++	fmt = _compressed_color_map.is_valid() ? "  size: " + String(_compressed_color_map->get_size()) + " fmt: " + String::num_int64(_compressed_color_map->get_format()) : "";
+ 	LOG(MESG, "Compressed Color map: ", ptr_to_str(*_compressed_color_map), fmt);
+ 	LOG(MESG, "Instances: Mesh IDs: ", _instances.size(), ", ", ptr_to_str(_instances._native_ptr()));
+ 	Array mesh_ids = _instances.keys();

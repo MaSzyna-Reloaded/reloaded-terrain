@@ -6,8 +6,8 @@ name: release
 # main; a pushed tag YYMMDDHHMM as a release of its own, named by the tag, the latest
 # (reloaded-terrain-YYMMDDHHMM.zip). The Linux libraries are built in libmaszyna's Linux SDK image
 # (glibc 2.34, LINUX_SDK_IMAGE), as libmaszyna's. Terrain3D's libraries are built again only when its
-# sources, the patches, the image or the godot-cpp they are built against change (cached); the double
-# precision Godot dumping the API is libmaszyna's release godot-<version>-double.
+# sources, the patches, the image, the godot-cpp or the engine they are built against change (cached); the double
+# precision Godot dumping the API is libreloaded's release godot-<build>-double (GODOT_BUILD).
 on:
   push:
     branches:
@@ -36,7 +36,7 @@ jobs:
       - name: Terrain3D's sources
         id: sources
         run: |
-          echo "key=terrain3d-$(git rev-parse HEAD:vendor/terrain3d)-$(sed -n 's/^GODOT_CPP_COMMIT:=//p' Makefile)-$(sed -n 's/^LINUX_SDK_IMAGE:=.*://p' Makefile)-${{ hashFiles('patches/*.patch') }}" >> "$GITHUB_OUTPUT"
+          echo "key=terrain3d-$(git rev-parse HEAD:vendor/terrain3d)-$(sed -n 's/^GODOT_CPP_COMMIT:=//p' Makefile)-$(sed -n 's/^LINUX_SDK_IMAGE:=.*://p' Makefile)-$(make -s godot-build)-${{ hashFiles('patches/*.patch') }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v4
         id: cache
@@ -49,7 +49,7 @@ jobs:
         run: |
           mkdir -p "$HOME/.local/bin"
           curl -fsSL -o "$HOME/.local/bin/godot-double" \
-            "https://github.com/MaSzyna-Reloaded/libmaszyna/releases/download/godot-$(make -s godot-version)-double/godot.linuxbsd.editor.double.x86_64"
+            "https://github.com/MaSzyna-Reloaded/libreloaded/releases/download/godot-$(make -s godot-build)-double/godot.linuxbsd.editor.double.x86_64"
           chmod +x "$HOME/.local/bin/godot-double"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 

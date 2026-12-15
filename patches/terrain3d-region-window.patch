@@ -1,30 +1,39 @@
 diff --git a/project/addons/terrain_3d/extras/particle_example/particles.gdshader b/project/addons/terrain_3d/extras/particle_example/particles.gdshader
-index 1302569..c023a55 100644
+index cd1cca4..d7a032f 100644
 --- a/project/addons/terrain_3d/extras/particle_example/particles.gdshader
 +++ b/project/addons/terrain_3d/extras/particle_example/particles.gdshader
-@@ -50,6 +50,8 @@ uniform float _region_size = 1024.0;
+@@ -61,6 +61,8 @@ uniform float _region_size = 1024.0;
  uniform float _region_texel_size = 0.0009765625; // = 1/REGION_SIZE
  uniform int _region_map_size = 32;
  uniform int _region_map[1024];
 +// The region location at the centre of the region map (Terrain3DData.get_region_map_origin())
 +uniform ivec2 _region_map_origin = ivec2(0);
- uniform vec2 _region_locations[1024];
+ uniform vec2 _region_locations[MAX_REGIONS];
  uniform highp sampler2DArray _height_maps : repeat_disable;
  uniform highp sampler2DArray _control_maps : repeat_disable;
-@@ -72,7 +74,7 @@ ivec3 get_index_coord(const vec2 uv, const int search) {
- 	for (int i = -1; i < 0; i++) {
- 		if ((layer_index == -1 && _background_mode == 0u) || i < 0) {
- 			r_uv -= i == -1 ? vec2(0.0) : vec2(float(o_uv.x <= o_uv.y), float(o_uv.y <= o_uv.x));
--			pos = ivec2(floor((r_uv) * _region_texel_size)) + (_region_map_size / 2);
-+			pos = ivec2(floor((r_uv) * _region_texel_size)) - _region_map_origin + (_region_map_size / 2);
- 			bounds = int(uint(pos.x | pos.y) < uint(_region_map_size));
- 			layer_index = (_region_map[ pos.y * _region_map_size + pos.x ] * bounds - 1);
- 		}
+@@ -72,7 +74,7 @@ uniform highp sampler2DArray _color_maps : repeat_disable;
+ // Z: layer index used for texturearrays, -1 if not in a region
+ ivec3 get_index_coord(const vec2 uv) {
+ 	vec2 r_uv = round(uv);
+-	ivec2 pos = ivec2(floor(r_uv * _region_texel_size)) + (_region_map_size / 2);
++	ivec2 pos = ivec2(floor(r_uv * _region_texel_size)) - _region_map_origin + (_region_map_size / 2);
+ 	int bounds = int(uint(pos.x | pos.y) < uint(_region_map_size));
+ 	int layer_index = _region_map[pos.y * _region_map_size + pos.x] * bounds - 1;
+ 	return ivec3(ivec2(mod(r_uv, _region_size)), layer_index);
+@@ -80,7 +82,7 @@ ivec3 get_index_coord(const vec2 uv) {
+ 
+ // Takes in UV2 region space coordinates, returns 1.0 or 0.0 if a region is present or not.
+ float check_region(const vec2 uv2) {
+-	ivec2 pos = ivec2(floor(uv2)) + (_region_map_size / 2);
++	ivec2 pos = ivec2(floor(uv2)) - _region_map_origin + (_region_map_size / 2);
+     int bounds = int(uint(pos.x | pos.y) < uint(_region_map_size));
+     int raw_index = _region_map[pos.y * _region_map_size + pos.x] - 1;
+     int is_valid = bounds * int(raw_index >= 0) * int(raw_index < MAX_REGIONS);
 diff --git a/project/addons/terrain_3d/extras/particle_example/terrain_3D_particles.gd b/project/addons/terrain_3d/extras/particle_example/terrain_3D_particles.gd
-index 2864f09..fbb87ca 100644
+index 252f034..0f3c3f0 100644
 --- a/project/addons/terrain_3d/extras/particle_example/terrain_3D_particles.gd
 +++ b/project/addons/terrain_3d/extras/particle_example/terrain_3D_particles.gd
-@@ -228,6 +228,7 @@ func _update_process_parameters() -> void:
+@@ -230,6 +230,7 @@ func _update_process_parameters() -> void:
  			RenderingServer.material_set_param(process_rid, "_region_texel_size", 1.0 / terrain.region_size)
  			RenderingServer.material_set_param(process_rid, "_region_map_size", 32)
  			RenderingServer.material_set_param(process_rid, "_region_map", terrain.data.get_region_map())
@@ -33,57 +42,57 @@ index 2864f09..fbb87ca 100644
  			RenderingServer.material_set_param(process_rid, "_height_maps", terrain.data.get_height_maps_rid())
  			RenderingServer.material_set_param(process_rid, "_control_maps", terrain.data.get_control_maps_rid())
 diff --git a/project/addons/terrain_3d/extras/shaders/lightweight.gdshader b/project/addons/terrain_3d/extras/shaders/lightweight.gdshader
-index 7a4087c..85f3c71 100644
+index 7ef16ba..5115522 100644
 --- a/project/addons/terrain_3d/extras/shaders/lightweight.gdshader
 +++ b/project/addons/terrain_3d/extras/shaders/lightweight.gdshader
-@@ -32,7 +32,12 @@ render_mode blend_mix,depth_draw_opaque,cull_back,diffuse_burley,specular_schlic
- #endif
+@@ -35,6 +35,12 @@ render_mode blend_mix,depth_draw_opaque,cull_back,diffuse_burley,specular_schlic
  
  // Private uniforms
+ group_uniforms private;
 +// The shader works relative to the region map's window (Terrain3DData.get_region_map_origin_position()),
-+// so its floats stay small however far the window is from the world's origin: _camera_pos,
++// so its floats stay small however far the window is from the world's origin: _target_pos,
 +// _region_locations and the clipmap instance's origin, set at full precision by Terrain3DMesher, are
-+// relative to it, and so are v_vertex and UV.
- uniform vec3 _camera_pos = vec3(0.f);
++// relative to it, and so are v_vertex, v_camera_pos and UV.
++uniform vec3 _region_map_origin_position = vec3(0.f);
 +instance uniform vec3 _instance_origin = vec3(0.f);
+ uniform vec3 _target_pos = vec3(0.f);
  uniform float _mesh_size = 48.f;
  uniform uint _background_mode = 1u; // NONE = 0, FLAT = 1, NOISE = 2
- uniform uint _mouse_layer = 0x80000000u; // Layer 32
-@@ -114,8 +119,8 @@ vec3 get_index_uv(const vec2 uv2) {
- }
+@@ -190,10 +196,10 @@ float interpolated_height(vec2 pos) {
  
  void vertex() {
+ 	// Save Camera Position to varying for access in later functions
+-	v_camera_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
++	v_camera_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz - _region_map_origin_position;
+ 
 -	// Get vertex of flat plane in world coordinates and set world UV
 -	v_vertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 +	// Get vertex of flat plane in the window's coordinates and set its UV
 +	v_vertex = mat3(MODEL_MATRIX) * VERTEX + _instance_origin;
  
- 	// Camera distance to vertex on flat plane
- 	float v_vertex_xz_dist = length(v_vertex.xz - _camera_pos.xz);
-@@ -136,6 +141,7 @@ void vertex() {
+ 	// Distance from target node to vertex on a flat plane
+ 	v_vertex_xz_dist = length(v_vertex.xz - _target_pos.xz);
+@@ -215,6 +221,7 @@ void vertex() {
  	vec2 start_pos = v_vertex.xz * _vertex_density;
  	vec2 end_pos = (v_vertex.xz - shift * scale) * _vertex_density;
  	v_vertex.xz -= shift * scale * vertex_lerp;
 +	VERTEX.xz -= shift * vertex_lerp;
  
- 	// UV coordinates in world space. Values are 0 to _region_size within regions
+ 	// UV coordinates in region space. 0-1 covers 1 region, 1-2 is the next region, etc.
  	UV = v_vertex.xz * _vertex_density;
-@@ -152,12 +158,14 @@ void vertex() {
+@@ -231,6 +238,7 @@ void vertex() {
  	if ( !(CAMERA_VISIBLE_LAYERS == _mouse_layer) &&
- 			(hole || (_background_mode == 0u && v_region.z == -1))) {
+ 			(hole || (_background_mode == 0u && is_none_bg(UV)))) {
  		v_vertex.x = 0. / 0.;
 +		VERTEX.x = v_vertex.x;
  	} else {
- 		// Set final vertex height & calculate vertex normals. 3 lookups
- 		ivec3 uv_a = get_index_coord(start_pos, VERTEX_PASS);
- 		ivec3 uv_b = get_index_coord(end_pos, VERTEX_PASS);
- 		float h = mix(texelFetch(_height_maps, uv_a, 0).r,texelFetch(_height_maps, uv_b, 0).r,vertex_lerp);
+ 		// Set final vertex height, and vertex normal.
+ 		float h, u, v;
+@@ -259,11 +267,13 @@ void vertex() {
+ 		v = mix(v, ground_level, smoothstep(0.0, 1.0, get_region_blend(ruv + vec2(0.0, _region_texel_size))));
+ 
  		v_vertex.y = h;
 +		VERTEX.y = h;
- 
- 		// Vertex normals
- 		float u = mix(texelFetch(_height_maps, get_index_coord(start_pos + vec2(1,0), VERTEX_PASS), 0).r,
-@@ -168,8 +176,9 @@ void vertex() {
  		v_normal = normalize(vec3(h - u, _vertex_spacing, h - v));
  	}
  
@@ -96,51 +105,55 @@ index 7a4087c..85f3c71 100644
  	// Apply terrain normals
  	vec3 w_tangent = normalize(cross(v_normal, vec3(0.0, 0.0, 1.0)));
 diff --git a/project/addons/terrain_3d/extras/shaders/minimum.gdshader b/project/addons/terrain_3d/extras/shaders/minimum.gdshader
-index 7a0159d..2ab1ec6 100644
+index a76f92c..51dbca2 100644
 --- a/project/addons/terrain_3d/extras/shaders/minimum.gdshader
 +++ b/project/addons/terrain_3d/extras/shaders/minimum.gdshader
-@@ -17,7 +17,12 @@ render_mode blend_mix,depth_draw_opaque,cull_back,diffuse_burley,specular_schlic
- 
+@@ -17,6 +17,12 @@ render_mode blend_mix,depth_draw_opaque,cull_back,diffuse_burley,specular_schlic
  // Private uniforms
  // Commented uniforms aren't needed for this shader, but are available for your own needs.
+ group_uniforms private;
 +// The shader works relative to the region map's window (Terrain3DData.get_region_map_origin_position()),
-+// so its floats stay small however far the window is from the world's origin: _camera_pos,
++// so its floats stay small however far the window is from the world's origin: _target_pos,
 +// _region_locations and the clipmap instance's origin, set at full precision by Terrain3DMesher, are
-+// relative to it, and so are v_vertex and UV.
- uniform vec3 _camera_pos = vec3(0.f);
++// relative to it, and so are v_vertex, v_camera_pos and UV.
++uniform vec3 _region_map_origin_position = vec3(0.f);
 +instance uniform vec3 _instance_origin = vec3(0.f);
+ uniform vec3 _target_pos = vec3(0.f);
  uniform float _mesh_size = 48.f;
- uniform uint _background_mode = 1u; // NONE = 0, FLAT = 1, NOISE = 2
- uniform uint _mouse_layer = 0x80000000u; // Layer 32
-@@ -70,8 +75,8 @@ ivec3 get_index_coord(const vec2 uv, const int search) {
- }
+ uniform float _subdiv = 1.f;
+@@ -109,10 +115,10 @@ float interpolated_height(vec2 pos) {
  
  void vertex() {
+ 	// Save Camera Position to varying for access in later functions
+-	v_camera_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
++	v_camera_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz - _region_map_origin_position;
+ 
 -	// Get vertex of flat plane in world coordinates and set world UV
 -	v_vertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 +	// Get vertex of flat plane in the window's coordinates and set its UV
 +	v_vertex = mat3(MODEL_MATRIX) * VERTEX + _instance_origin;
  
- 	// Camera distance to vertex on flat plane
- 	v_vertex_xz_dist = length(v_vertex.xz - _camera_pos.xz);
-@@ -92,6 +97,7 @@ void vertex() {
+ 	// Distance from target node to vertex on a flat plane
+ 	v_vertex_xz_dist = length(v_vertex.xz - _target_pos.xz);
+@@ -134,6 +140,7 @@ void vertex() {
  	vec2 start_pos = v_vertex.xz * _vertex_density;
  	vec2 end_pos = (v_vertex.xz - shift * scale) * _vertex_density;
  	v_vertex.xz -= shift * scale * vertex_lerp;
 +	VERTEX.xz -= shift * vertex_lerp;
  
- 	// UV coordinates in world space. Values are 0 to _region_size within regions
+ 	// UV coordinates in region space. 0-1 covers 1 region, 1-2 is the next region, etc.
  	UV = v_vertex.xz * _vertex_density;
-@@ -108,16 +114,19 @@ void vertex() {
+@@ -150,6 +157,7 @@ void vertex() {
  	if ( !(CAMERA_VISIBLE_LAYERS == _mouse_layer) &&
- 			(hole || (_background_mode == 0u && v_region.z < 0))) {
+ 			(hole || (_background_mode == 0u && is_none_bg(UV)))) {
  		v_vertex.x = 0. / 0.;
 +		VERTEX.x = v_vertex.x;
  	} else {
- 		// Interpolate Geomorph Start & End, set height. 2 Lookups.
- 		ivec3 uv_a = get_index_coord(start_pos, VERTEX_PASS);
- 		ivec3 uv_b = get_index_coord(end_pos, VERTEX_PASS);
- 		float h = mix(texelFetch(_height_maps, uv_a, 0).r, texelFetch(_height_maps, uv_b, 0).r, vertex_lerp);
+ 		// Set final vertex height.
+ 		float h;
+@@ -163,10 +171,12 @@ void vertex() {
+ 			h = mix(texelFetch(_height_maps, coord_a, 0).r,texelFetch(_height_maps, coord_b, 0).r,vertex_lerp);
+ 		}
  		v_vertex.y = h;
 +		VERTEX.y = h;
  	}
@@ -153,119 +166,188 @@ index 7a0159d..2ab1ec6 100644
  	NORMAL = normalize((MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
  	BINORMAL = normalize((MODELVIEW_MATRIX * vec4(BINORMAL, 0.0)).xyz);
  	TANGENT = normalize((MODELVIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
+diff --git a/project/addons/terrain_3d/src/ui.gd b/project/addons/terrain_3d/src/ui.gd
+index 267370b..616faf0 100644
+--- a/project/addons/terrain_3d/src/ui.gd
++++ b/project/addons/terrain_3d/src/ui.gd
+@@ -391,7 +391,6 @@ func update_decal() -> void:
+ 	var r_map: PackedInt32Array = plugin.terrain.data.get_region_map()
+ 	if plugin.editor.get_tool() == Terrain3DEditor.REGION:
+ 		var r_size: float = float(plugin.terrain.get_region_size()) * plugin.terrain.get_vertex_spacing()
+-		var map_size: int = plugin.terrain.data.REGION_MAP_SIZE
+ 		var half_r_size: float = r_size * 0.5
+ 		var pos: Vector2 = (Vector2(plugin.mouse_global_position.x, plugin.mouse_global_position.z) +
+ 			Vector2(half_r_size, half_r_size)).snappedf(r_size) - Vector2(half_r_size, half_r_size)
+@@ -402,9 +401,9 @@ func update_decal() -> void:
+ 		editor_decal_part[1] = false # Disable reticle
+ 		
+ 		var loc: Vector2i = plugin.terrain.data.get_region_location(plugin.mouse_global_position)
+-		loc += Vector2i(map_size / 2, map_size / 2)
+-		if !(loc.x < 0 or loc.x > map_size - 1 or loc.y < 0 or loc.y > map_size - 1):
+-			var index: int = clampi(loc.y * map_size + loc.x, 0, map_size * map_size - 1)
++		# The region map is a window around its origin (Terrain3DData.set_region_map_origin())
++		var index: int = plugin.terrain.data.get_region_map_index(loc)
++		if index >= 0:
+ 			if plugin.terrain.material.get_world_background() == Terrain3DMaterial.WorldBackground.NONE:
+ 				if r_map[index] == 0 and active_operation == Terrain3DEditor.ADD:
+ 					r_map[index] = -index - 1
 diff --git a/src/shaders/debug_views.glsl b/src/shaders/debug_views.glsl
-index f47a4a5..6e93b06 100644
+index 2f97f09..1cd5960 100644
 --- a/src/shaders/debug_views.glsl
 +++ b/src/shaders/debug_views.glsl
-@@ -43,7 +43,7 @@ R"(
+@@ -53,7 +53,7 @@ group_uniforms;
  	// Show turbulent areas of the terrain surface
  	{
  		const vec3 __offsets = vec3(0, 1, 2);
 -		vec2 __index_id = floor((INV_VIEW_MATRIX * vec4(VERTEX,1.0)).xz);
-+		vec2 __index_id = floor(v_vertex.xz);
++		vec2 __index_id = floor(v_vertex.xz); // the region map's window's coordinates
  		float __h[6];
- 		__h[0] = texelFetch(_height_maps, get_index_coord(__index_id + __offsets.xy, FRAGMENT_PASS), 0).r;
- 		__h[1] = texelFetch(_height_maps, get_index_coord(__index_id + __offsets.yy, FRAGMENT_PASS), 0).r;
-@@ -235,7 +235,7 @@ R"(
- //INSERT: OVERLAY_REGION_GRID
- 	// Show region grid
- 	{
--		vec3 __pixel_pos = (INV_VIEW_MATRIX * vec4(VERTEX,1.0)).xyz;
-+		vec3 __pixel_pos = v_vertex;
- 		float __region_line = 1.0;		// Region line thickness
- 		__region_line *= .1*sqrt(length(_camera_pos - __pixel_pos));
- 		if (mod(__pixel_pos.x * _vertex_density + __region_line*.5, _region_size) <= __region_line || 
-@@ -247,7 +247,7 @@ R"(
- //INSERT: OVERLAY_INSTANCER_GRID
- 	// Show region grid
- 	{
--		vec3 __pixel_pos = (INV_VIEW_MATRIX * vec4(VERTEX,1.0)).xyz;
-+		vec3 __pixel_pos = v_vertex;
- 		float __cell_line = 0.5;		// Cell line thickness
- 		__cell_line *= .1*sqrt(length(_camera_pos - __pixel_pos));
- 		#define CELL_SIZE 32
-@@ -260,7 +260,7 @@ R"(
- //INSERT: OVERLAY_VERTEX_GRID
- 	// Show vertex grids
- 	{
--		vec3 __pixel_pos = (INV_VIEW_MATRIX * vec4(VERTEX,1.0)).xyz;
-+		vec3 __pixel_pos = v_vertex;
- 		float __grid_line = 0.05;		// Vertex grid line thickness
- 		float __grid_step = 1.0;			// Vertex grid size, 1.0 == integer units
- 		float __vertex_size = 4.;		// Size of vertices
-@@ -328,7 +328,7 @@ float fractal_contour_lines(float thickness, float interval, vec3 spatial_coords
- //INSERT: OVERLAY_CONTOURS_RENDER
- 	// Show contour lines
- 	{
--		vec3 __pixel_pos = (INV_VIEW_MATRIX * vec4(VERTEX,1.0)).xyz;
-+		vec3 __pixel_pos = v_vertex;
- 		vec3 __base_ddx = dFdxCoarse(__pixel_pos);
- 		vec3 __base_ddy = dFdyCoarse(__pixel_pos);
- 		vec3 __w_normal = normalize(cross(__base_ddy, __base_ddx));
-diff --git a/src/shaders/main.glsl b/src/shaders/main.glsl
-index 4a24415..06e7173 100644
---- a/src/shaders/main.glsl
-+++ b/src/shaders/main.glsl
-@@ -45,7 +45,12 @@ render_mode blend_mix,depth_draw_opaque,cull_back,diffuse_burley,specular_schlic
- #endif
- 
+ 		__h[0] = texelFetch(_height_maps, get_index_coord(__index_id + __offsets.xy), 0).r;
+ 		__h[1] = texelFetch(_height_maps, get_index_coord(__index_id + __offsets.yy), 0).r;
+diff --git a/src/shaders/displacement_buffer.glsl b/src/shaders/displacement_buffer.glsl
+index 5f3e481..a669ba8 100644
+--- a/src/shaders/displacement_buffer.glsl
++++ b/src/shaders/displacement_buffer.glsl
+@@ -36,6 +36,7 @@ R"(shader_type canvas_item;
  // Private uniforms
-+// The shader works relative to the region map's window (Terrain3DData.get_region_map_origin_position()),
-+// so its floats stay small however far the window is from the world's origin: _camera_pos,
-+// _region_locations and the clipmap instance's origin, set at full precision by Terrain3DMesher, are
-+// relative to it, and so are v_vertex and UV.
- uniform vec3 _camera_pos = vec3(0.f);
-+instance uniform vec3 _instance_origin = vec3(0.f);
+ group_uniforms private;
+ uniform float _tessellation_level = 0.;
++// Relative to the region map's window, as the main shader works (Terrain3D::_update_region_map_origin())
+ uniform vec3 _target_pos = vec3(0.f);
  uniform float _mesh_size = 48.f;
  uniform uint _background_mode = 1u; // NONE = 0, FLAT = 1, NOISE = 2
- uniform uint _mouse_layer = 0x80000000u; // Layer 32
-@@ -143,8 +148,8 @@ vec3 get_index_uv(const vec2 uv2) {
+diff --git a/src/shaders/editor_functions.glsl b/src/shaders/editor_functions.glsl
+index 875131f..cc344bb 100644
+--- a/src/shaders/editor_functions.glsl
++++ b/src/shaders/editor_functions.glsl
+@@ -18,7 +18,7 @@ R"(
+ 		vec3 __active_color = vec3(1.0);
+ 		vec3 __inactive_color = vec3(0.1);
+ 		float __line_thickness = 0.05 * sqrt(-VERTEX.z);
+-		vec3 __pixel_pos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * _vertex_density;
++		vec3 __pixel_pos = v_vertex * _vertex_density; // the region map's window's coordinates
+ 		vec2 __p = __pixel_pos.xz;
+ 		// Region Grid
+ 		vec2 __g = abs(fract((__p + _region_size * 0.5) / _region_size) - 0.5) * _region_size;
+@@ -49,7 +49,8 @@ float get_reticle(vec2 uv, int index) {
+ 	float cam_dist = clamp(length(v_camera_pos - v_vertex), 0., 4000.);
+ 	float sq_cam_dist = sqrt(cam_dist);
+ 	float view_scale = 16.0 / sq_cam_dist;
+-	vec2 cross_uv = (uv * _vertex_spacing - _editor_decal_position[index]) * view_scale;
++	// uv is in the region map's window's coordinates, the decals' positions global
++	vec2 cross_uv = (uv * _vertex_spacing - (_editor_decal_position[index] - _region_map_origin_position.xz)) * view_scale;
+ 	float brush_radius = max((_editor_decal_size[index] * 0.5) * view_scale, 1.);
+ 	float line_start = brush_radius + log2(cam_dist);
+ 	float line_end = 2.5 * line_start;
+@@ -82,9 +83,11 @@ vec3 get_decal(vec3 albedo, vec2 uv) {
+ 		float size = 1.0 / _editor_decal_size[i];
+ 		float cosa = cos(_editor_decal_rotation[i]);
+ 		float sina = sin(_editor_decal_rotation[i]);
++		// uv is in the region map's window's coordinates, the decals' positions global
++		vec2 decal_pos = _editor_decal_position[i] - _region_map_origin_position.xz;
+ 		vec2 decal_uv = (vec2(cosa * uv.x - sina * uv.y, sina * uv.x + cosa * uv.y) - 
+-			vec2(cosa * _editor_decal_position[i].x - sina * _editor_decal_position[i].y,
+-			sina * _editor_decal_position[i].x + cosa * _editor_decal_position[i].y) * _vertex_density) * size * _vertex_spacing;
++			vec2(cosa * decal_pos.x - sina * decal_pos.y,
++			sina * decal_pos.x + cosa * decal_pos.y) * _vertex_density) * size * _vertex_spacing;
  
- //INSERT: WORLD_NOISE1
+ 		float decal = 0.0;
+         if (i == 0 && abs(decal_uv.x) <= 0.499 && abs(decal_uv.y) <= 0.499 && _editor_decal_part[0]) {
+diff --git a/src/shaders/main.glsl b/src/shaders/main.glsl
+index 65cc814..620452b 100644
+--- a/src/shaders/main.glsl
++++ b/src/shaders/main.glsl
+@@ -43,6 +43,12 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
+ 
+ // Private uniforms
+ group_uniforms private;
++// The shader works relative to the region map's window (Terrain3DData.get_region_map_origin_position()),
++// so its floats stay small however far the window is from the world's origin: _target_pos,
++// _region_locations and the clipmap instance's origin, set at full precision by Terrain3DMesher, are
++// relative to it, and so are v_vertex, v_camera_pos and UV.
++uniform vec3 _region_map_origin_position = vec3(0.f);
++instance uniform vec3 _instance_origin = vec3(0.f);
+ uniform vec3 _target_pos = vec3(0.f);
+ uniform float _mesh_size = 48.f;
+ uniform float _subdiv = 1.f;
+@@ -183,11 +189,11 @@ float interpolated_height(vec2 pos) {
+ //INSERT: WORLD_NOISE_FUNCTIONS
+ 
  void vertex() {
+-	// Save Camera Position to varying for access in later functions
+-	v_camera_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
++	// Save Camera Position to varying for access in later functions, in the window's coordinates
++	v_camera_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz - _region_map_origin_position;
+ 
 -	// Get vertex of flat plane in world coordinates and set world UV
 -	v_vertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 +	// Get vertex of flat plane in the window's coordinates and set its UV
 +	v_vertex = mat3(MODEL_MATRIX) * VERTEX + _instance_origin;
  
- 	// Camera distance to vertex on flat plane
- 	v_vertex_xz_dist = length(v_vertex.xz - _camera_pos.xz);
-@@ -165,6 +170,7 @@ void vertex() {
+ 	// Distance from target node to vertex on a flat plane
+ 	v_vertex_xz_dist = length(v_vertex.xz - _target_pos.xz);
+@@ -209,6 +215,7 @@ void vertex() {
  	vec2 start_pos = v_vertex.xz * _vertex_density;
  	vec2 end_pos = (v_vertex.xz - shift * scale) * _vertex_density;
  	v_vertex.xz -= shift * scale * vertex_lerp;
 +	VERTEX.xz -= shift * vertex_lerp;
  
- 	// UV coordinates in world space. Values are 0 to _region_size within regions
+ 	// UV coordinates in region space. 0-1 covers 1 region, 1-2 is the next region, etc.
  	UV = v_vertex.xz * _vertex_density;
-@@ -181,6 +187,7 @@ void vertex() {
- 	if ( !(CAMERA_VISIBLE_LAYERS == _mouse_layer) && 
- 			(hole || (_background_mode == 0u && v_region.z == -1))) {
+@@ -227,6 +234,7 @@ void vertex() {
+ //INSERT: NONE_CHECK
+ 		)){
  		v_vertex.x = 0. / 0.;
 +		VERTEX.x = v_vertex.x;
- 	} else {		
- 		// Set final vertex height & calculate vertex normals. 3 lookups
- 		ivec3 coord_a = get_index_coord(start_pos, VERTEX_PASS);
-@@ -188,10 +195,12 @@ void vertex() {
- 		float h = mix(texelFetch(_height_maps, coord_a, 0).r,texelFetch(_height_maps, coord_b, 0).r,vertex_lerp);
- //INSERT: WORLD_NOISE2
+ 	} else {
+ 		// Set final vertex height.
+ 		float h;
+@@ -244,11 +252,13 @@ void vertex() {
+ //INSERT: WORLD_NOISE_VERTEX
+ //INSERT: DISPLACEMENT_VERTEX
  		v_vertex.y = h;
 +		VERTEX.y = h;
  	}
  
 -	// Convert model space to view space w/ skip_vertex_transform render mode
--	VERTEX = (VIEW_MATRIX * vec4(v_vertex, 1.0)).xyz;
+-	// Include displacement without modifying v_vertex.
+-	VERTEX = (VIEW_MATRIX * vec4(v_vertex + displacement, 1.0)).xyz;
 +	// Convert model space to view space w/ skip_vertex_transform render mode. MODELVIEW_MATRIX, not
-+	// VIEW_MATRIX and the window's v_vertex: in a double precision build its translation is exact
-+	VERTEX = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
++	// VIEW_MATRIX and the window's v_vertex: in a double precision build its translation is exact.
++	// Include displacement without modifying v_vertex, in model space (the clipmap's scale is xz only).
++	VERTEX = (MODELVIEW_MATRIX * vec4(VERTEX + displacement / vec3(scale, 1.0, scale), 1.0)).xyz;
  	NORMAL = normalize((MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
  	BINORMAL = normalize((MODELVIEW_MATRIX * vec4(BINORMAL, 0.0)).xyz);
  	TANGENT = normalize((MODELVIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
+diff --git a/src/shaders/overlays.glsl b/src/shaders/overlays.glsl
+index 4b7f0e9..b168a53 100644
+--- a/src/shaders/overlays.glsl
++++ b/src/shaders/overlays.glsl
+@@ -9,7 +9,7 @@ R"(
+ 	{
+ 		vec3 __grid_color = vec3(.05);
+ 		float __line_thickness = 0.01 * sqrt(-VERTEX.z) * _vertex_density;
+-		vec3 __pixel_pos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * _vertex_density;
++		vec3 __pixel_pos = v_vertex * _vertex_density; // the region map's window's coordinates
+ 		vec2 __p = __pixel_pos.xz;
+ 		// Instancer Grid
+ 		#define CELL_SIZE 32.0
+@@ -24,8 +24,8 @@ R"(
+ //INSERT: OVERLAY_VERTEX_GRID
+ 	// Show vertex grid
+ 	{
+-		vec3 __pixel_pos = (INV_VIEW_MATRIX * vec4(VERTEX,1.0)).xyz;
+-		vec3 __camera_pos = INV_VIEW_MATRIX[3].xyz;
++		vec3 __pixel_pos = v_vertex; // the region map's window's coordinates
++		vec3 __camera_pos = INV_VIEW_MATRIX[3].xyz - _region_map_origin_position;
+ 		float __grid_line = 0.05;		// Vertex grid line thickness
+ 		float __grid_step = 1.0;			// Vertex grid size, 1.0 == integer units
+ 		float __vertex_size = 4.;		// Size of vertices
 diff --git a/src/terrain_3d.cpp b/src/terrain_3d.cpp
-index c0ef171..aeba212 100644
+index 1d8bf67..bcab8b3 100644
 --- a/src/terrain_3d.cpp
 +++ b/src/terrain_3d.cpp
-@@ -63,6 +63,11 @@ void Terrain3D::_initialize() {
+@@ -56,6 +56,11 @@ void Terrain3D::_initialize() {
  		LOG(DEBUG, "Connecting _data::region_map_changed signal to set_show_region_locations()");
  		_data->connect("region_map_changed", callable_mp(this, &Terrain3D::update_region_labels));
  	}
@@ -277,34 +359,47 @@ index c0ef171..aeba212 100644
  	// Any region was changed, regenerate collision if enabled
  	if (!_data->is_connected("region_map_changed", callable_mp(_collision, &Terrain3DCollision::build))) {
  		LOG(DEBUG, "Connecting _data::region_map_changed signal to build()");
-@@ -121,7 +126,8 @@ void Terrain3D::__physics_process(const double p_delta) {
- 	if (is_instance_valid(_camera_instance_id) && _camera->is_inside_tree()) {
- 		Vector3 cam_pos = _camera->get_global_position();
- 		Vector2 cam_pos_2d = Vector2(cam_pos.x, cam_pos.z);
--		RS->material_set_param(_material->get_material_rid(), "_camera_pos", cam_pos);
-+		// Relative to the region map's window, as the shader works
-+		RS->material_set_param(_material->get_material_rid(), "_camera_pos", cam_pos - _data->get_region_map_origin_position());
- 		if (_camera_last_position.distance_to(cam_pos_2d) > 0.2f) {
- 			if (_mesher) {
- 				_mesher->snap(cam_pos);
-@@ -530,6 +536,23 @@ void Terrain3D::set_label_size(const int p_size) {
+@@ -113,7 +118,9 @@ void Terrain3D::__physics_process(const double p_delta) {
+ 			real_t vertex_spacing = _vertex_spacing * tessellation_density;
+ 			if (!(MAX(std::abs(_last_buffer_position.x - target_pos_2d.x), std::abs(_last_buffer_position.y - target_pos_2d.y)) < vertex_spacing)) {
+ 				_last_buffer_position = target_pos_2d;
+-				RS->material_set_param(_material->get_buffer_material_rid(), "_target_pos", get_clipmap_target_position());
++				// Relative to the region map's window, as the shaders work
++				RS->material_set_param(_material->get_buffer_material_rid(), "_target_pos",
++						get_clipmap_target_position() - _data->get_region_map_origin_position());
+ 				_d_buffer_vp->set_update_mode(SubViewport::UPDATE_ONCE);
+ 				// Only call snap on _mesher if the buffer has snapped, prevents stuttering.
+ 				_terrain_mesher->snap();
+@@ -185,6 +192,8 @@ void Terrain3D::_setup_terrain_mesher() {
+ 		LOG(DEBUG, "Creating mesher");
+ 		_terrain_mesher = new Terrain3DMesher();
  	}
++	// The terrain's shader works relative to the region map's window, the ocean's does not
++	_terrain_mesher->set_region_window(true);
+ 	_terrain_mesher->initialize(this, _mesh_size, _mesh_lods, _tessellation_level, _vertex_spacing, _material->get_material_rid(), _render_layers);
  }
  
-+// The shader works relative to the region map's window: once it moves, the clipmap's instances and
-+// the camera are placed in the new one at once, within the same change as the maps
+@@ -637,6 +646,26 @@ void Terrain3D::set_label_size(const int p_size) {
+ 	update_region_labels();
+ }
+ 
++// The shaders work relative to the region map's window: once it moves, the clipmap's instances and
++// the displacement buffer are placed in the new one at once, within the same change as the maps
 +void Terrain3D::_update_region_map_origin() {
 +	if (!_data || _data->get_region_map_origin() == _region_map_origin_last) {
 +		return;
 +	}
 +	_region_map_origin_last = _data->get_region_map_origin();
 +	LOG(INFO, "Region map origin moved to ", _region_map_origin_last);
-+	if (_mesher) {
-+		_mesher->snap(_snapped_position);
++	snap();
++	if (_tessellation_level > 0 && _d_buffer_vp && _material.is_valid()) {
++		_last_buffer_position = v3v2(get_clipmap_target_position());
++		RS->material_set_param(_material->get_buffer_material_rid(), "_target_pos",
++				get_clipmap_target_position() - _data->get_region_map_origin_position());
++		_d_buffer_vp->set_update_mode(SubViewport::UPDATE_ONCE);
 +	}
-+	if (_material.is_valid() && is_instance_valid(_camera_instance_id) && _camera->is_inside_tree()) {
-+		RS->material_set_param(_material->get_material_rid(), "_camera_pos",
-+				_camera->get_global_position() - _data->get_region_map_origin_position());
++	if (_terrain_mesher) {
++		_terrain_mesher->snap();
 +	}
 +}
 +
@@ -312,32 +407,32 @@ index c0ef171..aeba212 100644
  	_destroy_labels();
  	if (_label_distance > 0.f && _data) {
 diff --git a/src/terrain_3d.h b/src/terrain_3d.h
-index 61afcb5..59147f4 100644
+index f6dd6b2..db63f77 100644
 --- a/src/terrain_3d.h
 +++ b/src/terrain_3d.h
-@@ -67,6 +67,8 @@ private:
- 	uint64_t _camera_instance_id = 0;
- 	// X,Z Position of the camera during the previous snapping. Set to max real_t value to force a snap update.
- 	Vector2 _camera_last_position = V2_MAX;
-+	// The region map's window the clipmap and _camera_pos were last placed in (Terrain3DData::set_region_map_origin())
+@@ -90,6 +90,8 @@ private:
+ 	SubViewport *_d_buffer_vp = nullptr;
+ 	ColorRect *_d_buffer_rect = nullptr;
+ 	Vector2 _last_buffer_position = V2_MAX;
++	// The region map's window the clipmap and the displacement buffer were last placed in (Terrain3DData::set_region_map_origin())
 +	Vector2i _region_map_origin_last = V2I_ZERO;
  
- 	// Regions
- 	RegionSize _region_size = SIZE_256;
-@@ -109,6 +111,7 @@ private:
- 	void _destroy_collision(const bool p_final = false);
- 	void _destroy_mesher(const bool p_final = false);
- 	void _update_mesher_aabbs() { _mesher ? _mesher->update_aabbs() : void(); }
-+	void _update_region_map_origin();
+ 	// Ocean Mesh
+ 	Terrain3DMesher *_ocean_mesher = nullptr;
+@@ -126,6 +128,7 @@ private:
  
- 	void _setup_mouse_picking();
- 	void _destroy_mouse_picking();
+ 	void _setup_terrain_mesher();
+ 	void _update_mesher_aabbs() { _terrain_mesher ? _terrain_mesher->update_aabbs() : void(); }
++	void _update_region_map_origin();
+ 	void _destroy_terrain_mesher(const bool p_final = false);
+ 	void _setup_ocean_mesher();
+ 	void _update_ocean_aabbs() { _ocean_mesher ? _ocean_mesher->update_aabbs() : void(); }
 diff --git a/src/terrain_3d_data.cpp b/src/terrain_3d_data.cpp
-index 8aade21..f53af3a 100644
+index 7315832..7e19b4e 100644
 --- a/src/terrain_3d_data.cpp
 +++ b/src/terrain_3d_data.cpp
-@@ -64,6 +64,44 @@ void Terrain3DData::initialize(Terrain3D *p_terrain) {
- 	_region_sizev = Vector2i(_region_size, _region_size);
+@@ -103,6 +103,44 @@ void Terrain3DData::initialize(Terrain3D *p_terrain) {
+ 	_region_sizev = V2I(_region_size);
  }
  
 +// Moves the region map's window: it holds the REGION_MAP_SIZE^2 regions around p_region_loc. The
@@ -354,8 +449,8 @@ index 8aade21..f53af3a 100644
 +		Vector2i region_loc = _region_locations[i];
 +		if (!is_in_region_map(region_loc)) {
 +			LOG(ERROR, "Region ", region_loc, " would be out of the region map around ", p_region_loc,
-+				". Max: ", p_region_loc - REGION_MAP_VSIZE / 2, " to ", p_region_loc + REGION_MAP_VSIZE / 2 - V2I(1),
-+				". Unload or remove it first");
++					". Max: ", p_region_loc - REGION_MAP_VSIZE / 2, " to ", p_region_loc + REGION_MAP_VSIZE / 2 - V2I(1),
++					". Unload or remove it first");
 +			_region_map_origin = old_origin;
 +			return FAILED;
 +		}
@@ -375,22 +470,22 @@ index 8aade21..f53af3a 100644
 +Vector3 Terrain3DData::get_region_map_origin_position() const {
 +	return Vector3(real_t(_region_map_origin.x) * real_t(_region_size), 0.f,
 +				   real_t(_region_map_origin.y) * real_t(_region_size)) *
-+		_vertex_spacing;
++			_vertex_spacing;
 +}
 +
  void Terrain3DData::set_region_locations(const TypedArray<Vector2i> &p_locations) {
+ 	SET_IF_DIFF(_region_locations, p_locations);
  	LOG(INFO, "Setting _region_locations with array sized: ", p_locations.size());
- 	_region_locations = p_locations;
-@@ -246,7 +284,7 @@ Error Terrain3DData::add_region(const Ref<Terrain3DRegion> &p_region, const bool
+@@ -284,7 +322,7 @@ Error Terrain3DData::add_region(const Ref<Terrain3DRegion> &p_region, const bool
  	// Check bounds and slow report errors
  	if (get_region_map_index(region_loc) < 0) {
  		LOG(ERROR, "Location ", region_loc, " out of bounds. Max: ",
--			-REGION_MAP_SIZE / 2, " to ", REGION_MAP_SIZE / 2 - 1);
-+			_region_map_origin - REGION_MAP_VSIZE / 2, " to ", _region_map_origin + REGION_MAP_VSIZE / 2 - V2I(1));
+-				-REGION_MAP_SIZE / 2, " to ", REGION_MAP_SIZE / 2 - 1);
++				_region_map_origin - REGION_MAP_VSIZE / 2, " to ", _region_map_origin + REGION_MAP_VSIZE / 2 - V2I(1));
  		return FAILED;
  	}
  	p_region->sanitize_maps();
-@@ -302,6 +340,28 @@ void Terrain3DData::remove_region(const Ref<Terrain3DRegion> &p_region, const bo
+@@ -364,6 +402,28 @@ void Terrain3DData::remove_region(const Ref<Terrain3DRegion> &p_region, const bo
  	}
  }
  
@@ -412,16 +507,16 @@ index 8aade21..f53af3a 100644
 +	_region_map_dirty = true;
 +	if (p_update) {
 +		update_maps(TYPE_MAX, true, false);
-+		_terrain->get_instancer()->update_mmis(true);
++		_terrain->get_instancer()->update_mmis(-1, V2I_MAX, true);
 +	}
 +}
 +
  void Terrain3DData::save_directory(const String &p_dir) {
  	LOG(INFO, "Saving data files to ", p_dir);
  	Array locations = _regions.keys();
-@@ -495,9 +555,9 @@ void Terrain3DData::update_maps(const MapType p_map_type, const bool p_all_regio
- 			Vector2i region_loc = locs[i];
- 			Terrain3DRegion *region = get_region_ptr(region_loc);
+@@ -565,9 +625,9 @@ void Terrain3DData::update_maps(const MapType p_map_type, const bool p_all_regio
+ 		for (const Vector2i &region_loc : _regions.keys()) {
+ 			const Terrain3DRegion *region = get_region_ptr(region_loc);
  			if (region && !region->is_deleted()) {
 -				region_id += 1; // Begin at 1 since 0 = no region
  				int map_index = get_region_map_index(region_loc);
@@ -430,21 +525,36 @@ index 8aade21..f53af3a 100644
  					_region_map[map_index] = region_id;
  					_region_locations.push_back(region_loc);
  				}
-@@ -875,10 +935,11 @@ void Terrain3DData::import_images(const TypedArray<Image> &p_images, const Vecto
- 		return;
- 	}
+@@ -1007,13 +1067,14 @@ void Terrain3DData::import_images(const TypedArray<Image> &p_images, const Vecto
+ 	const Vector2i img_end = img_start + img_size - Vector2i(1, 1);
  
--	Vector3 descaled_position = p_global_position / _vertex_spacing;
-+	// Relative to the region map's window
-+	Vector3 descaled_position = (p_global_position - get_region_map_origin_position()) / _vertex_spacing;
- 	int max_dimension = _region_size * REGION_MAP_SIZE / 2;
- 	if ((abs(descaled_position.x) > max_dimension) || (abs(descaled_position.z) > max_dimension)) {
--		LOG(ERROR, "Specify a position within +/-", Vector3(max_dimension, 0.f, max_dimension) * _vertex_spacing);
-+		LOG(ERROR, "Specify a position within ", get_region_map_origin_position(), " +/-", Vector3(max_dimension, 0.f, max_dimension) * _vertex_spacing);
+ 	// Validate vertex-grid range for the current region_size
+-	// Regions run from -HALF .. HALF-1, each covering _region_size vertices
++	// Regions run from origin-HALF .. origin+HALF-1 of the region map's window, each covering
++	// _region_size vertices
+ 	const int half = REGION_MAP_SIZE / 2;
+-	const int min_v = -half * _region_size;
+-	const int max_v = (half * _region_size) - 1; // inclusive
++	const Vector2i min_v = (_region_map_origin - V2I(half)) * _region_size;
++	const Vector2i max_v = (_region_map_origin + V2I(half)) * _region_size - V2I(1); // inclusive
+ 
+-	if (img_start.x < min_v || img_start.y < min_v ||
+-			img_end.x > max_v || img_end.y > max_v) {
++	if (img_start.x < min_v.x || img_start.y < min_v.y ||
++			img_end.x > max_v.x || img_end.y > max_v.y) {
+ 		// How large does region_size need to be for this image to fit
+ 		// (centred or placed at the requested position)?
+ 		const int required_span = MAX(img_size.x, img_size.y);
+@@ -1032,7 +1093,7 @@ void Terrain3DData::import_images(const TypedArray<Image> &p_images, const Vecto
+ 					" and place the image so its center covers the the origin.");
+ 		} else {
+ 			LOG(ERROR, "Try a position near ",
+-					-Vector3(img_size.x, 0.f, img_size.y) * _vertex_spacing * 0.5f,
++					get_region_map_origin_position() - Vector3(img_size.x, 0.f, img_size.y) * _vertex_spacing * 0.5f,
+ 					" to center the image.");
+ 		}
  		return;
- 	}
- 	if ((descaled_position.x + img_size.x > max_dimension) ||
-@@ -1136,7 +1197,11 @@ void Terrain3DData::_bind_methods() {
+@@ -1401,7 +1462,11 @@ void Terrain3DData::_bind_methods() {
  	ClassDB::bind_method(D_METHOD("get_regions_active", "copy", "deep"), &Terrain3DData::get_regions_active, DEFVAL(false), DEFVAL(false));
  	ClassDB::bind_method(D_METHOD("get_regions_all"), &Terrain3DData::get_regions_all);
  	ClassDB::bind_method(D_METHOD("get_region_map"), &Terrain3DData::get_region_map);
@@ -457,19 +567,19 @@ index 8aade21..f53af3a 100644
  
  	ClassDB::bind_method(D_METHOD("do_for_regions", "area", "callback"), &Terrain3DData::do_for_regions);
  	ClassDB::bind_method(D_METHOD("change_region_size", "region_size"), &Terrain3DData::change_region_size);
-@@ -1161,6 +1226,7 @@ void Terrain3DData::_bind_methods() {
+@@ -1430,6 +1495,7 @@ void Terrain3DData::_bind_methods() {
  	ClassDB::bind_method(D_METHOD("remove_regionp", "global_position", "update"), &Terrain3DData::remove_regionp, DEFVAL(true));
  	ClassDB::bind_method(D_METHOD("remove_regionl", "region_location", "update"), &Terrain3DData::remove_regionl, DEFVAL(true));
  	ClassDB::bind_method(D_METHOD("remove_region", "region", "update"), &Terrain3DData::remove_region, DEFVAL(true));
 +	ClassDB::bind_method(D_METHOD("unload_region", "region_location", "update"), &Terrain3DData::unload_region, DEFVAL(true));
  
  	ClassDB::bind_method(D_METHOD("save_directory", "directory"), &Terrain3DData::save_directory);
- 	ClassDB::bind_method(D_METHOD("save_region", "region_location", "directory", "save_16_bit"), &Terrain3DData::save_region, DEFVAL(false));
+ 	ClassDB::bind_method(D_METHOD("save_region", "region_location", "directory", "save_16_bit", "color_compress_mode"), &Terrain3DData::save_region, DEFVAL(""), DEFVAL(false), DEFVAL(COMPRESS_NONE));
 diff --git a/src/terrain_3d_data.h b/src/terrain_3d_data.h
-index 58e44b6..b7b34aa 100644
+index 1b702a5..d1bea81 100644
 --- a/src/terrain_3d_data.h
 +++ b/src/terrain_3d_data.h
-@@ -70,6 +70,11 @@ private:
+@@ -72,6 +72,11 @@ private:
  	// 32x32 grid with region_id:int at its location, no region = 0, region_ids >= 1
  	PackedInt32Array _region_map;
  	bool _region_map_dirty = true;
@@ -481,7 +591,7 @@ index 58e44b6..b7b34aa 100644
  
  	// These contain the TextureArray RIDs from the RenderingServer
  	GeneratedTexture _generated_height_maps;
-@@ -93,7 +98,11 @@ public:
+@@ -96,7 +101,11 @@ public:
  	TypedArray<Terrain3DRegion> get_regions_active(const bool p_copy = false, const bool p_deep = false) const;
  	Dictionary get_regions_all() const { return _regions; }
  	PackedInt32Array get_region_map() const { return _region_map; }
@@ -494,7 +604,7 @@ index 58e44b6..b7b34aa 100644
  
  	void do_for_regions(const Rect2i &p_area, const Callable &p_callback);
  	void change_region_size(int region_size);
-@@ -121,6 +130,7 @@ public:
+@@ -127,6 +136,7 @@ public:
  	void remove_regionp(const Vector3 &p_global_position, const bool p_update = true);
  	void remove_regionl(const Vector2i &p_region_loc, const bool p_update = true);
  	void remove_region(const Ref<Terrain3DRegion> &p_region, const bool p_update = true);
@@ -502,7 +612,7 @@ index 58e44b6..b7b34aa 100644
  
  	// File I/O
  	void save_directory(const String &p_dir);
-@@ -199,11 +209,11 @@ VARIANT_ENUM_CAST(Terrain3DData::HeightFilter);
+@@ -215,11 +225,11 @@ VARIANT_ENUM_CAST(Terrain3DData::ExportMode);
  
  // Verifies the location is within the bounds of the _region_map array and
  // the world, returning the _region_map index, which contains the region_id.
@@ -519,79 +629,112 @@ index 58e44b6..b7b34aa 100644
  	if ((uint32_t(loc.x | loc.y) & uint32_t(~0x1F)) > 0) {
  		return -1;
 diff --git a/src/terrain_3d_editor.cpp b/src/terrain_3d_editor.cpp
-index e8f662f..474e52e 100644
+index 48d08cc..4699df9 100644
 --- a/src/terrain_3d_editor.cpp
 +++ b/src/terrain_3d_editor.cpp
 @@ -42,7 +42,8 @@ Ref<Terrain3DRegion> Terrain3DEditor::_operate_region(const Vector2i &p_region_l
  	if (data->get_region_map_index(p_region_loc) < 0) {
  		if (can_print) {
  			LOG(INFO, "Location ", p_region_loc, " out of bounds. Max: ",
--				-Terrain3DData::REGION_MAP_SIZE / 2, " to ", Terrain3DData::REGION_MAP_SIZE / 2 - 1);
-+				data->get_region_map_origin() - Terrain3DData::REGION_MAP_VSIZE / 2, " to ",
-+				data->get_region_map_origin() + Terrain3DData::REGION_MAP_VSIZE / 2 - V2I(1));
+-					-Terrain3DData::REGION_MAP_SIZE / 2, " to ", Terrain3DData::REGION_MAP_SIZE / 2 - 1);
++					data->get_region_map_origin() - Terrain3DData::REGION_MAP_VSIZE / 2, " to ",
++					data->get_region_map_origin() + Terrain3DData::REGION_MAP_VSIZE / 2 - V2I(1));
  		}
  		return Ref<Terrain3DRegion>();
  	}
 diff --git a/src/terrain_3d_material.cpp b/src/terrain_3d_material.cpp
-index 6a21211..66db21f 100644
+index ded75ca..23c342a 100644
 --- a/src/terrain_3d_material.cpp
 +++ b/src/terrain_3d_material.cpp
-@@ -493,7 +493,17 @@ void Terrain3DMaterial::_update_maps() {
+@@ -723,13 +723,17 @@ void Terrain3DMaterial::_update_uniforms(const RID &p_material, const uint32_t p
  		}
  	}
  
-+	// The shader works relative to the region map's window: the locations of the regions in it
++	// The shader works relative to the region map's window: the locations of the regions in it, and
++	// the window's global position for what the shader reads in global coordinates (the camera)
  	TypedArray<Vector2i> region_locations = data->get_region_locations();
 +	Vector2i region_map_origin = data->get_region_map_origin();
-+	if (region_map_origin != V2I_ZERO) {
-+		TypedArray<Vector2i> window_locations;
-+		window_locations.resize(region_locations.size());
-+		for (int i = 0; i < region_locations.size(); i++) {
-+			window_locations[i] = Vector2i(region_locations[i]) - region_map_origin;
-+		}
-+		region_locations = window_locations;
-+	}
- 	LOG(EXTREME, "Region_locations size: ", region_locations.size(), " ", region_locations);
- 	RS->material_set_param(_material, "_region_locations", region_locations);
+ 	PackedVector2Array padded_locations;
+ 	padded_locations.resize(_max_regions);
+ 	for (int i = 0; i < MIN(region_locations.size(), _max_regions); ++i) {
+-		padded_locations[i] = region_locations[i];
++		padded_locations[i] = Vector2i(region_locations[i]) - region_map_origin;
+ 	}
+ 	RS->material_set_param(p_material, "_region_locations", padded_locations);
++	RS->material_set_param(p_material, "_region_map_origin_position", data->get_region_map_origin_position());
  
+ 	real_t region_size = real_t(_terrain->get_region_size());
+ 	LOG(EXTREME, "Setting region size in material: ", region_size);
 diff --git a/src/terrain_3d_mesher.cpp b/src/terrain_3d_mesher.cpp
-index 3892280..a8d5182 100644
+index 9f88e7b..1fb1b14 100644
 --- a/src/terrain_3d_mesher.cpp
 +++ b/src/terrain_3d_mesher.cpp
-@@ -317,6 +317,9 @@ void Terrain3DMesher::snap(const Vector3 &p_tracked_pos) {
+@@ -320,8 +320,11 @@ void Terrain3DMesher::snap() {
  	IS_INIT(VOID);
- 	real_t mesh_density = _terrain->get_vertex_spacing();
- 	Vector3 pos = Vector3(0.f, 0.f, 0.f);
-+	// The shader works relative to the region map's window: each instance gets its origin there,
-+	// computed here at full precision, so the shader's floats stay small far from the world's origin
-+	Vector3 window_origin = _terrain->get_data() ? _terrain->get_data()->get_region_map_origin_position() : V3_ZERO;
- 
- 	for (int lod = 0; lod < _clipmap_rids.size(); ++lod) {
- 		real_t snap_step = pow(2.f, lod + 1.f) * mesh_density;
-@@ -380,6 +383,7 @@ void Terrain3DMesher::snap(const Vector3 &p_tracked_pos) {
+ 	// Always update target position in shader
+ 	Vector3 target_pos = _terrain->get_clipmap_target_position();
++	// A shader working relative to the region map's window gets the target and each instance's
++	// origin there, computed here at full precision, so its floats stay small far from the world's origin
++	Vector3 window_origin = (_region_window && _terrain->get_data()) ? _terrain->get_data()->get_region_map_origin_position() : V3_ZERO;
+ 	if (_material.is_valid()) {
+-		RS->material_set_param(_material, "_target_pos", target_pos);
++		RS->material_set_param(_material, "_target_pos", target_pos - window_origin);
+ 	}
+ 	// If clipmap target hasn't moved enough, skip
+ 	Vector2 target_pos_2d = v3v2(target_pos);
+@@ -397,6 +400,9 @@ void Terrain3DMesher::snap() {
  				t = t.scaled(lod_scale);
  				t.origin += pos;
  				RS->instance_set_transform(mesh_array[instance], t);
-+				RS->instance_geometry_set_shader_parameter(mesh_array[instance], "_instance_origin", t.origin - window_origin);
- #if GODOT_VERSION_MAJOR == 4 && GODOT_VERSION_MINOR == 4
- 				RS->instance_reset_physics_interpolation(mesh_array[instance]);
- #endif
++				if (_region_window) {
++					RS->instance_geometry_set_shader_parameter(mesh_array[instance], "_instance_origin", t.origin - window_origin);
++				}
+ 				RS->instance_teleport(mesh_array[instance]);
+ 			}
+ 		}
+diff --git a/src/terrain_3d_mesher.h b/src/terrain_3d_mesher.h
+index 912cfbf..8c1edda 100644
+--- a/src/terrain_3d_mesher.h
++++ b/src/terrain_3d_mesher.h
+@@ -49,6 +49,9 @@ private:
+ 	PackedVector3Array _edge_pos;
+ 
+ 	RID _material;
++	// The material's shader works relative to the region map's window (Terrain3DData::get_region_map_origin_position()):
++	// _target_pos and each instance's _instance_origin are given relative to it
++	bool _region_window = false;
+ 	int _tessellation_level = 0;
+ 	int _lods = 0;
+ 	int _mesh_size = 0;
+@@ -78,6 +81,7 @@ public:
+ 	void update_aabbs(const real_t p_cull_margin = -1.f, const Vector2 &p_height_range = V2_MAX);
+ 
+ 	void set_material(const RID &p_material) { _material = p_material; }
++	void set_region_window(const bool p_enabled) { _region_window = p_enabled; }
+ 	RID get_material() const { return _material; }
+ 	void set_lods(const int p_lods) { _lods = p_lods; }
+ 	int get_lods() const { return _lods; }
 diff --git a/src/terrain_3d_region.cpp b/src/terrain_3d_region.cpp
-index 52134de..4f3d7d6 100644
+index 4594414..708e60f 100644
 --- a/src/terrain_3d_region.cpp
 +++ b/src/terrain_3d_region.cpp
-@@ -246,13 +246,7 @@ Error Terrain3DRegion::save(const String &p_path, const bool p_16_bit) {
+@@ -334,18 +334,12 @@ void Terrain3DRegion::set_instances(const Dictionary &p_instances) {
  }
  
  void Terrain3DRegion::set_location(const Vector2i &p_location) {
 -	// In the future anywhere they want to put the location might be fine, but because of region_map
--	// We have a limitation of 16x16 and eventually 45x45.
+-	// We have a limitation of 32x32.
++	// Any location: Terrain3DData::add_region() checks it is within the region map's window
+ 	if (p_location == V2I_MAX) {
+ 		// Ignore setting unset locations, which can happen from loading an already open region in another scene, while using CACHE_MODE_REPLACE.
+ 		LOG(DEBUG, "Ignoring unset location ", p_location);
+ 		return;
+ 	}
 -	if (Terrain3DData::get_region_map_index(p_location) < 0) {
 -		LOG(ERROR, "Location ", p_location, " out of bounds. Max: ",
--			-Terrain3DData::REGION_MAP_SIZE / 2, " to ", Terrain3DData::REGION_MAP_SIZE / 2 - 1);
+-				-Terrain3DData::REGION_MAP_SIZE / 2, " to ", Terrain3DData::REGION_MAP_SIZE / 2 - 1);
 -		return;
 -	}
-+	// Any location: Terrain3DData::add_region() checks it is within the region map's window
- 	LOG(INFO, "Set location: ", p_location);
- 	_location = p_location;
- }
+ 	// Marked modified if setting after initialized
+ 	if (_location < V2I_MAX && _location != p_location) {
+ 		_modified = true;
